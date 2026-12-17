@@ -7,8 +7,11 @@
 #   osm_network.R           directed driving network from a .pbf (functions)
 #   line_graph.R            line graph, restrictions, U-turns, turn penalties
 #                           (functions)
+#   route_counts.R          routes entering each road edge for O-D pairs
+#                           (functions, cppRouting)
 #   config.R                this file
 #   01_build_network.R      network + line graph for the study polygon
+#   02_route_counts.R       route counts for all major-road O-D pairs
 # checks/      checks the data and produces results
 #   01_routability_checks.R restriction, O-D and connectivity checks
 #   02_buffer_check.R       edges still cut off when built with a buffer
@@ -24,6 +27,7 @@ suppressMessages({
 })
 # also sources osm_network.R and restriction_members.R
 source("processing/line_graph.R")
+source("processing/route_counts.R")
 
 # osmium-tool command. Through pixi it needs no installation:
 #   pixi exec -s osmium-tool osmium ...
@@ -61,10 +65,16 @@ TURN_PARAMS <- osrm_turn_params(left_hand = FALSE)
 MAJOR_ROADS <- c("motorway", "trunk", "primary", "secondary", "tertiary")
 # Number of random O-D pairs drawn (pairs with o == d are then dropped)
 OD_PAIRS <- 1000
+# Route counts (02_route_counts.R): origins per block (each block routes to
+# every major-road destination) and threads for cppRouting (NULL = all cores)
+ROUTE_BLOCK_ORIGINS <- 250
+THREADS <- NULL
 
 # ---- Outputs -----------------------------------------------------------------
 OUT_DIR <- "outputs"
 NETWORK_RDS <- file.path(OUT_DIR, paste0(AREA_NAME, "_network.rds"))
+ROUTE_COUNTS_CSV <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_counts.csv"))
+ROUTE_COUNTS_GPKG <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_counts.gpkg"))
 EXAMPLES_GPKG <- file.path(OUT_DIR, "routability_examples.gpkg")
 OD_CSV <- file.path(OUT_DIR, "od_major_roads.csv")
 PLOT_DIR <- file.path(OUT_DIR, "route_plots")

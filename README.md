@@ -23,8 +23,10 @@ processing/   functions and the network build
   restriction_members.R   restriction relations from a .pbf
   osm_network.R           directed driving network from a .pbf
   line_graph.R            line graph, restrictions, U-turns, turn penalties
+  route_counts.R          routes entering each road edge (cppRouting)
   config.R                settings: osmium command, paths, input .pbf
   01_build_network.R      -> outputs/<AREA_NAME>_network.rds
+  02_route_counts.R       -> outputs/<AREA_NAME>_route_counts.csv / .gpkg
 checks/       checks and results
   01_routability_checks.R -> outputs/routability_examples.gpkg,
                              outputs/od_major_roads.csv
@@ -39,7 +41,8 @@ outputs/      generated files
 
 ## Requirements
 
-- R with `sf`, `data.table`, `igraph`, `sfheaders`, `osmextract`; `tmap` and
+- R with `sf`, `data.table`, `igraph`, `sfheaders`, `osmextract`;
+  `cppRouting` and `RcppParallel` for the route counts; `tmap` and
   `maptiles` for the route maps; `sfnetworks`, `ggplot2` and `patchwork` for
   the schematics.
 - [osmium-tool](https://osmcode.org/osmium-tool/). By default it is run
@@ -54,6 +57,7 @@ From the repository root:
 
 ```bash
 Rscript processing/01_build_network.R
+Rscript processing/02_route_counts.R
 Rscript checks/01_routability_checks.R
 Rscript checks/02_buffer_check.R
 Rscript checks/03_plot_routes.R
@@ -95,6 +99,29 @@ tertiary; links not included). `major_edges(edges)` returns their `edge_id`s.
 - layer `od_major_edges` in `routability_examples.gpkg`: every major edge with
   how often it was an origin / destination and how many of its pairs failed;
 - layer `od_routes`: the route of every reachable pair.
+
+## Route counts
+
+`processing/02_route_counts.R` routes every ordered pair of major-road edges
+(about 4 million pairs in the Bogotá test area) and counts, for each road
+edge, how many of the fastest routes enter it: a betweenness restricted to
+major-road O-D pairs. A route enters every edge after its origin, so the
+origin edge is not counted and the destination is; via-way copies add to their
+road edge; each pair counts once, on one route.
+
+The routes are found on the line graph, so they respect the turn restrictions
+and penalties. The engine is `cppRouting` (contraction hierarchies, PHAST,
+multithreaded), run on the line graph's turn table. On the test area it gives
+the same counts as igraph routes. `dodgr::dodgr_flows_aggregate()` did not
+(it routed some pairs on longer paths) and is not used.
+
+Outputs, one row per directed road edge: `edge_id`, `way_id`, `highway`,
+`name`, `oneway`, `length_m`, `n_routes`, `share` (of routed pairs) and
+`major`, in `outputs/<AREA_NAME>_route_counts.csv` and as layer
+`route_counts` of `outputs/<AREA_NAME>_route_counts.gpkg`. Settings:
+`ROUTE_BLOCK_ORIGINS` (origins per block, to limit memory) and `THREADS`.
+The functions (`route_count_graph()`, `route_counts()`,
+`route_count_reachable()`) take any O-D pairs and demands.
 
 ## Edge speeds
 
