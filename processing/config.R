@@ -46,6 +46,11 @@ CRS_M <- 3116
 # km/h where maxspeed is missing (Colombia: 50 km/h general urban limit, the
 # default table fits it). Pass your own named vector to change it.
 SPEEDS <- default_speeds
+# Per-edge speeds from another dataset (e.g. observed averages): NULL, a CSV
+# path or a data.frame with speed_kmh and key columns way_id + from + to,
+# edge_id or way_id (see add_edge_speeds()). They take precedence over
+# maxspeed and SPEEDS; edges without one fall back to those.
+EDGE_SPEEDS <- NULL
 # Turn penalties; left_hand = TRUE for left-hand traffic
 TURN_PARAMS <- osrm_turn_params(left_hand = FALSE)
 
@@ -73,6 +78,19 @@ utm_crs <- function(x) {
 
 # Projected CRS in metres for the study area
 metric_crs <- function() if (is.null(CRS_M)) utm_crs(study_polygon()) else CRS_M
+
+# Driving network for an area (default: the study polygon), with EDGE_SPEEDS
+# attached when set
+study_network <- function(area = study_polygon()) {
+  net <- osm_driving_network(source_pbf(), area, osmium = OSMIUM)
+  if (!is.null(EDGE_SPEEDS)) {
+    sp <- if (is.character(EDGE_SPEEDS)) {
+      fread(EDGE_SPEEDS, integer64 = "double")
+    } else EDGE_SPEEDS
+    net$edges <- add_edge_speeds(net$edges, sp)
+  }
+  net
+}
 
 # Line graph with the study-area settings (speeds, turn penalties)
 study_line_graph <- function(net) {

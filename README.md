@@ -74,8 +74,31 @@ Bogotá is in the "Study area" block of `processing/config.R`:
 - `CRS_M`: projected CRS in metres for buffers and maps (`NULL` = the UTM zone
   of the polygon);
 - `SPEEDS`: km/h per highway class where `maxspeed` is missing;
+- `EDGE_SPEEDS`: optional per-edge speeds from another dataset (see below);
 - `TURN_PARAMS`: OSRM turn penalties (`left_hand = TRUE` for left-hand
   traffic).
+
+## Edge speeds
+
+Each directed edge takes its speed from the first of these that is set:
+
+1. `speed_kmh`, per-edge speeds from another dataset (e.g. observed averages);
+2. the OSM `maxspeed` tag;
+3. `SPEEDS` for its `highway` class.
+
+To use your own speeds, set `EDGE_SPEEDS` in `processing/config.R` to a CSV
+(or a data.frame) with a `speed_kmh` column and one set of keys:
+
+- `way_id`, `from`, `to`: OSM way and the OSM node ids at the start and end of
+  the edge, in the direction of travel. Preferred: it does not depend on the
+  study area. Edges run junction to junction, so map the dataset's segments
+  to those first;
+- `edge_id`: this pipeline's ids (`<way>_<segment>_f` / `_b`), which change
+  with the extract and the area;
+- `way_id`: one speed for the whole way, both directions.
+
+Edges without a match keep the `maxspeed` / `SPEEDS` value.
+`01_build_network.R` prints how many edges use each source.
 
 ## License
 

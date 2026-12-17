@@ -5,10 +5,11 @@ source("processing/config.R")
 
 poly <- study_polygon()
 t_net <- system.time(
-  net <- osm_driving_network(source_pbf(), poly, osmium = OSMIUM)
+  net <- study_network(poly)
 )
 cat("network:", nrow(net$edges), "directed edges in", round(t_net[3], 1), "s\n")
 cat("tagged nodes:\n"); print(table(net$nodes$highway))
+cat("edge speed from:\n"); print(table(attr(edge_speed(net$edges, SPEEDS), "source")))
 
 t_lg <- system.time(
   lg <- study_line_graph(net)

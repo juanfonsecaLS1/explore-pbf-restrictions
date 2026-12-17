@@ -32,13 +32,82 @@ parse_maxspeed <- function(x) {
   v
 }
 
-# Travel time in seconds for each directed edge
-edge_travel_time <- function(edges, speeds = default_speeds) {
-  v <- parse_maxspeed(edges$maxspeed)
-  fallback <- speeds[edges$highway]
+# Speed in km/h for each directed edge, from the first of these that is set
+# (not NA and > 0):
+#   1. speed_kmh: per-edge speeds from another dataset (add_edge_speeds())
+#   2. maxspeed:  the OSM tag
+#   3. speeds[highway], or the lowest value of `speeds` for other classes
+# attr(, "source") says which one each edge used.
+edge_speed <- function(edges, speeds = default_speeds) {
+  n <- nrow(edges)
+  v <- if ("speed_kmh" %in% names(edges)) as.numeric(edges$speed_kmh)
+       else rep(NA_real_, n)
+  src <- rep("speed_kmh", n)
+  unset <- is.na(v) | v <= 0
+  v[unset] <- parse_maxspeed(edges$maxspeed)[unset]
+  src[unset] <- "maxspeed"
+  unset <- is.na(v) | v <= 0
+  fallback <- unname(speeds[edges$highway])
   fallback[is.na(fallback)] <- min(speeds)
-  v[is.na(v) | v <= 0] <- fallback[is.na(v) | v <= 0]
-  3.6 * edges$length_m / v
+  v[unset] <- fallback[unset]
+  src[unset] <- "highway"
+  attr(v, "source") <- factor(src, levels = c("speed_kmh", "maxspeed", "highway"))
+  v
+}
+
+# Travel time in seconds for each directed edge (speed from edge_speed())
+edge_travel_time <- function(edges, speeds = default_speeds) {
+  3.6 * edges$length_m / as.numeric(edge_speed(edges, speeds))
+}
+
+#' Attach per-edge speeds from another dataset as column `speed_kmh`
+#' @param edges  directed edges (osm_driving_network()$edges)
+#' @param speeds data.frame with `speed_kmh` and one set of key columns, used
+#'               in this order of preference:
+#'                 way_id + from + to  OSM way and the OSM node ids at the
+#'                                     start and end of the edge, in the
+#'                                     direction of travel. Stable whatever
+#'                                     the study area; edges run junction to
+#'                                     junction, so the dataset's segments must
+#'                                     be mapped to those.
+#'                 edge_id             this pipeline's ids ("<way>_<seg>_f/b");
+#'                                     they depend on the extract and area
+#'                 way_id              one speed for the whole way, both
+#'                                     directions
+#'               Edges with no match keep speed_kmh = NA and fall back to
+#'               maxspeed / highway in edge_speed().
+#' @return edges with column speed_kmh (replaced if present)
+add_edge_speeds <- function(edges, speeds) {
+  sp <- data.table::as.data.table(speeds)
+  if (!"speed_kmh" %in% names(sp)) stop("speeds needs a speed_kmh column")
+  keys <- if (all(c("way_id", "from", "to") %in% names(sp))) {
+    c("way_id", "from", "to")
+  } else if ("edge_id" %in% names(sp)) {
+    "edge_id"
+  } else if ("way_id" %in% names(sp)) {
+    "way_id"
+  } else {
+    stop("speeds needs key columns way_id + from + to, edge_id or way_id")
+  }
+  for (k in keys) {
+    if (inherits(sp[[k]], "integer64")) {
+      stop("column ", k, " is integer64: read the file with ",
+           "data.table::fread(..., integer64 = \"double\")")
+    }
+    data.table::set(sp, j = k, value = if (k == "edge_id") as.character(sp[[k]])
+                                       else as.numeric(sp[[k]]))
+  }
+  sp <- sp[, c(keys, "speed_kmh"), with = FALSE]
+  if (anyDuplicated(sp, by = keys)) {
+    stop("speeds has duplicate rows for ", paste(keys, collapse = " + "))
+  }
+  e <- data.table::as.data.table(sf::st_drop_geometry(edges))[, keys, with = FALSE]
+  edges$speed_kmh <- as.numeric(sp[e, on = keys, speed_kmh])
+  ok <- !is.na(edges$speed_kmh) & edges$speed_kmh > 0
+  message("add_edge_speeds: matched ", sum(ok), " of ", nrow(edges),
+          " edges by ", paste(keys, collapse = " + "), "; ",
+          nrow(sp[!e, on = keys]), " rows of speeds not in the network")
+  edges
 }
 
 # ---- Turn penalties (OSRM car profile) ---------------------------------------

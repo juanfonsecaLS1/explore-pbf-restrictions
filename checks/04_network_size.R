@@ -27,14 +27,13 @@ graph_stats <- function(g, sources) {
   )
 }
 
-pbf <- source_pbf()
 poly <- st_transform(study_polygon(), metric_crs())
 set.seed(1)
 res <- list(); deg <- list()
 for (b in BUFFERS_M) {
   area <- if (b == 0) poly else st_buffer(poly, b)
   area_km2 <- as.numeric(st_area(area)) / 1e6
-  net <- osm_driving_network(pbf, st_transform(area, 4326), osmium = OSMIUM)
+  net <- study_network(st_transform(area, 4326))
   lg <- study_line_graph(net)
   e <- as.data.table(st_drop_geometry(net$edges))
   tt <- edge_travel_time(net$edges, SPEEDS)
