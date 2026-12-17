@@ -26,7 +26,8 @@ processing/   functions and the network build
   config.R                settings: osmium command, paths, input .pbf
   01_build_network.R      -> outputs/<AREA_NAME>_network.rds
 checks/       checks and results
-  01_routability_checks.R -> outputs/routability_examples.gpkg
+  01_routability_checks.R -> outputs/routability_examples.gpkg,
+                             outputs/od_major_roads.csv
   02_buffer_check.R       -> layer cut_off_with_buffer
   03_plot_routes.R        -> outputs/route_plots/*.png
   04_network_size.R       primal vs line graph size -> outputs/network_size.*
@@ -84,6 +85,16 @@ Bogotá is in the "Study area" block of `processing/config.R`:
 directed edges are origins and destinations in the O-D check of
 `checks/01_routability_checks.R` (now: motorway, trunk, primary, secondary,
 tertiary; links not included). `major_edges(edges)` returns their `edge_id`s.
+`OD_PAIRS` random pairs are drawn (1000). Outputs:
+
+- `outputs/od_major_roads.csv`: one row per pair: origin and destination
+  edge and road class, `reachable`, travel time (`cost_s`), time on a naive
+  graph with no restrictions or turn penalties (`naive_s`), `extra_s`, route
+  `n_edges` and `length_km`, and whether each end is in the largest strongly
+  connected component and fully inside the polygon;
+- layer `od_major_edges` in `routability_examples.gpkg`: every major edge with
+  how often it was an origin / destination and how many of its pairs failed;
+- layer `od_routes`: the route of every reachable pair.
 
 ## Edge speeds
 

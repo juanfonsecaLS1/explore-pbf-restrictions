@@ -2,8 +2,8 @@
 # edges inside the polygon that are still outside the main strongly connected
 # component (i.e. not cut off by the boundary clip), with the highway ways the
 # driving filter removed next to them.
-# Adds layer cut_off_with_buffer to outputs/routability_examples.gpkg
-# (run checks/01_routability_checks.R first: it recreates that file).
+# Adds (or replaces) layer cut_off_with_buffer in
+# outputs/routability_examples.gpkg.
 source("processing/config.R")
 
 poly <- study_polygon()

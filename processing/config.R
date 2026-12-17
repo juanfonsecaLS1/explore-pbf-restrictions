@@ -59,11 +59,14 @@ TURN_PARAMS <- osrm_turn_params(left_hand = FALSE)
 # destinations of the O-D routability checks. Add e.g. "primary_link" to
 # include slip roads.
 MAJOR_ROADS <- c("motorway", "trunk", "primary", "secondary", "tertiary")
+# Number of random O-D pairs drawn (pairs with o == d are then dropped)
+OD_PAIRS <- 1000
 
 # ---- Outputs -----------------------------------------------------------------
 OUT_DIR <- "outputs"
 NETWORK_RDS <- file.path(OUT_DIR, paste0(AREA_NAME, "_network.rds"))
 EXAMPLES_GPKG <- file.path(OUT_DIR, "routability_examples.gpkg")
+OD_CSV <- file.path(OUT_DIR, "od_major_roads.csv")
 PLOT_DIR <- file.path(OUT_DIR, "route_plots")
 dir.create(OUT_DIR, showWarnings = FALSE)
 

@@ -4,8 +4,10 @@
 #   3. random O-D pairs between major roads (MAJOR_ROADS in config.R):
 #      reachability, validity, comparison with a naive graph
 #   4. edges outside the main component (sinks, sources, isolated)
-# Writes layers routes, isolated_edges and sink_source_edges to
-# outputs/routability_examples.gpkg (the file is recreated).
+# Writes layers routes, od_major_edges, od_routes, isolated_edges and
+# sink_source_edges to outputs/routability_examples.gpkg (each layer is
+# replaced; other layers are kept), and one row per O-D pair to
+# outputs/od_major_roads.csv.
 source("processing/config.R")
 
 x <- readRDS(NETWORK_RDS); net <- x$net; lg <- x$lg
@@ -91,7 +93,8 @@ od_v <- major_edges(net$edges)
 cat("major roads (", paste(MAJOR_ROADS, collapse = ", "), "): ", length(od_v),
     " of ", nrow(e), " directed edges\n", sep = "")
 if (length(od_v) < 2) stop("fewer than 2 edges on MAJOR_ROADS: check config.R")
-od <- data.table(o = sample(od_v, 1000, TRUE), d = sample(od_v, 1000, TRUE))[o != d]
+od <- data.table(o = sample(od_v, OD_PAIRS, TRUE),
+                 d = sample(od_v, OD_PAIRS, TRUE))[o != d]
 D <- distances(g, v = unique(od$o), mode = "out")
 # reaching any copy of the destination edge counts
 dest_cols <- split(seq_len(ncol(D)), sub("#.*", "", colnames(D)))
@@ -111,18 +114,47 @@ cat("routes longer than naive:", sum(od$cost[ok] > od$cost_naive[ok] + 1e-6),
     "s  max extra:", round(max((od$cost - od$cost_naive)[ok])), "s\n")
 cat("never shorter than naive:", all(od$cost[ok] >= od$cost_naive[ok] - 1e-6), "\n")
 
-# Path validity on a sample: consecutive vertices are turns in the graph and
-# no banned pair or sequence is used
+# Fastest route of every reachable pair (road edge ids, copies collapsed)
+od_routes <- lapply(seq_len(nrow(od)), function(i) {
+  if (ok[i]) route_edges(g, od$o[i], od$d[i]) else character(0)
+})
+
+# Path validity: consecutive vertices are turns in the graph and no banned
+# pair or sequence is used
 tk <- paste(lg$turns$from, lg$turns$to)
 banned_pairs <- paste(tests[type == "node", e1], tests[type == "node", e2])
 bad <- 0
-for (i in head(which(ok), 200)) {
-  r <- route_edges(g, od$o[i], od$d[i]); v <- attr(r, "vertices")
+for (i in which(ok)) {
+  r <- od_routes[[i]]; v <- attr(r, "vertices")
   if (length(v) > 1 && !all(paste(head(v, -1), v[-1]) %in% tk)) bad <- bad + 1
   if (length(r) > 1 && any(paste(head(r, -1), r[-1]) %in% banned_pairs)) bad <- bad + 1
   if (any(sapply(way_paths, function(p) contains_seq(r, p)))) bad <- bad + 1
 }
-cat("invalid routes in 200 checked:", bad, "\n")
+cat("invalid routes in", sum(ok), "checked:", bad, "\n")
+
+# One row per pair -> OD_CSV. Times in seconds (turn weights: half of the
+# origin and destination edges, all of the edges between, turn penalties)
+len_m <- setNames(e$length_m, e$edge_id)
+od[, `:=`(
+  od_id = .I,
+  o_highway = e$highway[match(o, e$edge_id)],
+  d_highway = e$highway[match(d, e$edge_id)],
+  reachable = ok,
+  cost_s = fifelse(ok, cost, NA_real_),
+  naive_s = fifelse(is.finite(cost_naive), cost_naive, NA_real_),
+  n_edges = fifelse(ok, lengths(od_routes), NA_integer_),
+  length_km = fifelse(ok, vapply(od_routes, function(r) sum(len_m[r]), 0) / 1000,
+                      NA_real_),
+  o_in_scc = as.vector(orig_in[o]), d_in_scc = as.vector(orig_in[d]),
+  o_inside_polygon = as.vector(edge_inside[o]),
+  d_inside_polygon = as.vector(edge_inside[d])
+)]
+od[, extra_s := cost_s - naive_s]
+od[, c("cost", "cost_naive") := NULL]
+setcolorder(od, c("od_id", "o", "d", "o_highway", "d_highway", "reachable",
+                  "cost_s", "naive_s", "extra_s", "n_edges", "length_km"))
+fwrite(od, OD_CSV)
+cat("saved", OD_CSV, "\n")
 
 # Example routes for QGIS / checks/03_plot_routes.R: the longest detour of each
 # restriction type plus the next four via-node ones
@@ -135,9 +167,32 @@ routes <- rbindlist(lapply(seq_len(nrow(ex)), function(i) {
 }))
 rg <- merge(net$edges[, c("edge_id", "highway", "name")], routes, by = "edge_id")
 rg <- rg[order(rg$relation_id, rg$seq), ]
-st_write(rg, EXAMPLES_GPKG, layer = "routes", quiet = TRUE, delete_dsn = TRUE)
+st_write(rg, EXAMPLES_GPKG, layer = "routes", quiet = TRUE, append = FALSE)
 cat("exported", nrow(ex), "example routes; relations:",
     paste(ex$relation_id, collapse = ", "), "\n")
+
+# Major-road O-D layers: every major edge with how often it was drawn and how
+# often its pairs failed, and the route of every reachable pair
+ends <- rbind(od[, .(edge_id = o, origin = 1L, destination = 0L, reachable)],
+              od[, .(edge_id = d, origin = 0L, destination = 1L, reachable)])
+ends <- ends[, .(n_origin = sum(origin), n_destination = sum(destination),
+                 n_unreachable = sum(!reachable)), by = edge_id]
+me <- net$edges[net$edges$edge_id %in% od_v,
+                c("edge_id", "way_id", "highway", "name", "oneway")]
+me <- merge(me, as.data.frame(ends), by = "edge_id", all.x = TRUE)
+for (v in c("n_origin", "n_destination", "n_unreachable")) me[[v]][is.na(me[[v]])] <- 0L
+me$in_scc <- as.vector(orig_in[me$edge_id])
+me$inside_polygon <- as.vector(edge_inside[me$edge_id])
+st_write(me, EXAMPLES_GPKG, layer = "od_major_edges", quiet = TRUE, append = FALSE)
+edge_geom <- st_geometry(net$edges)
+od_geom <- do.call(c, lapply(od_routes[ok], function(r) {
+  st_combine(edge_geom[match(r, e$edge_id)])
+}))
+od_lines <- st_sf(od[ok, .(od_id, o, d, cost_s, naive_s, extra_s, n_edges,
+                           length_km)], geometry = od_geom)
+st_write(od_lines, EXAMPLES_GPKG, layer = "od_routes", quiet = TRUE, append = FALSE)
+cat("exported layers od_major_edges (", nrow(me), " edges) and od_routes (",
+    nrow(od_lines), " routes)\n", sep = "")
 
 cat("\n== 4. Edges outside the main component ==\n")
 gv <- which(inbig)[1]
