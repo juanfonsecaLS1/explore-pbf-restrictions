@@ -108,6 +108,16 @@ route_counts_links <- function(e) {
   sf::st_sf(as.data.frame(u[o]), geometry = geom[o])
 }
 
+#' Number of the pairs (o[i], d[i]) that have a route; o, d road edge ids.
+#' One bidirectional search per pair (fast when origins have few
+#' destinations)
+route_count_reachable_pairs <- function(rg, o, d) {
+  dd <- cppRouting::get_distance_pair(rg$graph, from = o,
+                                      to = unname(rg$target[d]),
+                                      algorithm = "bi")
+  sum(is.finite(dd))
+}
+
 #' Number of pairs that have a route, for every origin x destination
 #' combination of `from` and `to` (road edge ids), counting o == d pairs
 #' only if `same` is TRUE

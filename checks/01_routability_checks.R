@@ -98,7 +98,10 @@ cat("major roads (", paste(MAJOR_ROADS, collapse = ", "), "): ", length(od_v),
 if (length(od_v) < 2) stop("fewer than 2 edges on MAJOR_ROADS: check config.R")
 od <- data.table(o = sample(od_v, OD_PAIRS, TRUE),
                  d = sample(od_v, OD_PAIRS, TRUE))[o != d]
-D <- distances(g, v = unique(od$o), mode = "out")
+# distances only to the destinations (and their via-way copies), so the
+# matrix stays small on large networks
+dest_v <- V(g)$name[sub("#.*", "", V(g)$name) %in% od$d]
+D <- distances(g, v = unique(od$o), to = dest_v, mode = "out")
 # reaching any copy of the destination edge counts
 dest_cols <- split(seq_len(ncol(D)), sub("#.*", "", colnames(D)))
 od[, cost := mapply(function(o, d) min(D[o, dest_cols[[d]]]), o, d)]
@@ -109,7 +112,7 @@ cat("unreachable explained by an edge outside the largest component:",
 naive <- all_turns[, .(from = e1, to = e2, weight = 0.5 * tt[e1] + 0.5 * tt[e2])]
 gn <- graph_from_data_frame(naive, directed = TRUE,
                             vertices = data.frame(name = e$edge_id))
-Dn <- distances(gn, v = unique(od$o), mode = "out")
+Dn <- distances(gn, v = unique(od$o), to = unique(od$d), mode = "out")
 od[, cost_naive := Dn[cbind(o, d)]]
 ok <- is.finite(od$cost)
 cat("routes longer than naive:", sum(od$cost[ok] > od$cost_naive[ok] + 1e-6),

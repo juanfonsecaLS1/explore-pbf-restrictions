@@ -9,10 +9,11 @@
 #                           (functions)
 #   route_counts.R          routes entering each road edge for O-D pairs
 #                           (functions, cppRouting)
-#   config.R                this file
+#   od_cells.R              O-D pairs around cells of major roads (functions)
+#   config.R                this file: shared settings; loads areas/<STUDY>.R
 #   01_build_network.R      network + line graph for the study polygon
-#   02_route_counts.R       route counts for all major-road O-D pairs
-#   03_route_counts_links.R the same per link, both directions summed (maps)
+#   02_route_counts.R       route counts for major-road O-D pairs, per
+#                           edge and per link (both directions summed)
 # checks/      checks the data and produces results
 #   01_routability_checks.R restriction, O-D and connectivity checks
 #   02_buffer_check.R       edges still cut off when built with a buffer
@@ -29,53 +30,30 @@ suppressMessages({
 # also sources osm_network.R and restriction_members.R
 source("processing/line_graph.R")
 source("processing/route_counts.R")
+source("processing/od_cells.R")
 
 # osmium-tool command. Through pixi it needs no installation:
 #   pixi exec -s osmium-tool osmium ...
 # If osmium is on the PATH, use OSMIUM <- "osmium"
 OSMIUM <- c("pixi", "exec", "-s", "osmium-tool", "osmium")
 
-# ---- Study area: the only place-specific settings ----------------------------
-# Change these to run the pipeline somewhere else. Current values: Bogotá,
-# cut from the Geofabrik extract for Colombia.
-# Study areas: pick one with the STUDY environment variable (default "test"),
-# e.g. in PowerShell  $env:STUDY = "city"; Rscript processing/01_build_network.R
-#   name      used in output file names
-#   polygon   study polygon, any CRS
-#   buffer_m  the network is built for the polygon plus this buffer (metres),
-#             so roads near its edge keep their connections outside it
-STUDY_AREAS <- list(
-  test = list(name = "bogota", polygon = "data/bogota_poly.geojson",
-              buffer_m = 0),
-  # urban Bogotá: OSM relation 7426387 "Bogotá ciudad" (no rural south)
-  city = list(name = "bogota_city", polygon = "data/bogota_urban.geojson",
-              buffer_m = 2000)
-)
-STUDY <- Sys.getenv("STUDY", "test")
-if (!STUDY %in% names(STUDY_AREAS)) {
-  stop("STUDY must be one of: ", paste(names(STUDY_AREAS), collapse = ", "))
-}
-AREA_NAME <- STUDY_AREAS[[STUDY]]$name
-POLYGON <- STUDY_AREAS[[STUDY]]$polygon
-NETWORK_BUFFER_M <- STUDY_AREAS[[STUDY]]$buffer_m
+# ---- Defaults ----------------------------------------------------------------
+# Each study area has its own file in areas/ that sets at least AREA_NAME and
+# POLYGON, and overrides any of these defaults.
+NETWORK_BUFFER_M <- 0   # network built for the polygon plus this buffer (m)
 # OSM extract containing the polygon: a local .pbf file, or else a region
 # that osmextract can match and download (once) from PBF_PROVIDER
 PBF_FILE <- NULL
-PBF_REGION <- "Colombia"
+PBF_REGION <- NULL
 PBF_PROVIDER <- "geofabrik"
-# Projected CRS in metres for buffers and maps (3116 = MAGNA-SIRGAS / Colombia
-# Bogotá zone). NULL = the UTM zone of the study polygon.
-CRS_M <- 3116
-# km/h where maxspeed is missing (Colombia: 50 km/h general urban limit, the
-# default table fits it). Pass your own named vector to change it.
-SPEEDS <- default_speeds
+CRS_M <- NULL           # projected CRS in metres; NULL = UTM zone of polygon
+SPEEDS <- default_speeds  # km/h by highway class where maxspeed is missing
 # Per-edge speeds from another dataset (e.g. observed averages): NULL, a CSV
 # path or a data.frame with speed_kmh and key columns way_id + from + to,
 # edge_id or way_id (see add_edge_speeds()). They take precedence over
 # maxspeed and SPEEDS; edges without one fall back to those.
 EDGE_SPEEDS <- NULL
-# Turn penalties; left_hand = TRUE for left-hand traffic
-TURN_PARAMS <- osrm_turn_params(left_hand = FALSE)
+TURN_PARAMS <- osrm_turn_params(left_hand = FALSE)  # left_hand = TRUE: UK etc.
 
 # ---- Analysis ----------------------------------------------------------------
 # Major roads: OSM highway classes whose directed edges are the origins and
@@ -84,17 +62,47 @@ TURN_PARAMS <- osrm_turn_params(left_hand = FALSE)
 MAJOR_ROADS <- c("motorway", "trunk", "primary", "secondary")
 # Number of random O-D pairs drawn (pairs with o == d are then dropped)
 OD_PAIRS <- 1000
-# Route counts (02_route_counts.R): origins per block (each block routes to
-# every major-road destination) and threads for cppRouting (NULL = all cores)
+# Route counts (02_route_counts.R): origins per block in OD_MODE "all" (each
+# block routes to every major-road destination; "cells" routes all pairs in
+# one block) and threads for cppRouting (NULL = all cores)
 ROUTE_BLOCK_ORIGINS <- 250
+# Which O-D pairs the route counts use:
+#   "all"   every ordered pair of O-D edges (od_edges())
+#   "cells" cells are groups of minor roads connected without a major road
+#           (network topology, so bridges and underpasses are handled); only
+#           pairs of O-D edges at different major-road nodes of the same
+#           cell, to find through routes across the cells
+#           (processing/od_cells.R)
+OD_MODE <- "cells"
 THREADS <- NULL
+
+# ---- Study area --------------------------------------------------------------
+# Pick the study area with the STUDY environment variable (default
+# "bogota_test"): areas/<STUDY>.R is loaded here, after the defaults above,
+# e.g. in PowerShell  $env:STUDY = "bogota_city"; Rscript processing/01_build_network.R
+STUDY <- Sys.getenv("STUDY", "bogota_test")
+AREA_FILE <- file.path("areas", paste0(STUDY, ".R"))
+if (!file.exists(AREA_FILE)) {
+  stop("no study area file ", AREA_FILE, "; available: ",
+       paste(sub("\\.R$", "", list.files("areas", "\\.R$")), collapse = ", "))
+}
+source(AREA_FILE, local = TRUE)
+for (v in c("AREA_NAME", "POLYGON")) {
+  if (!exists(v, inherits = FALSE)) stop(AREA_FILE, " must set ", v)
+}
+if (is.null(PBF_FILE) && is.null(PBF_REGION)) {
+  stop(AREA_FILE, " must set PBF_FILE or PBF_REGION")
+}
 
 # ---- Outputs -----------------------------------------------------------------
 OUT_DIR <- "outputs"
 NETWORK_RDS <- file.path(OUT_DIR, paste0(AREA_NAME, "_network.rds"))
-ROUTE_COUNTS_CSV <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_counts.csv"))
-ROUTE_COUNTS_GPKG <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_counts.gpkg"))
-ROUTE_COUNTS_LINKS_CSV <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_counts_links.csv"))
+# route counts: <AREA_NAME>_route_counts[_<OD_MODE> unless "all"].*
+RC_NAME <- paste0(AREA_NAME, "_route_counts",
+                  if (OD_MODE != "all") paste0("_", OD_MODE))
+ROUTE_COUNTS_CSV <- file.path(OUT_DIR, paste0(RC_NAME, ".csv"))
+ROUTE_COUNTS_GPKG <- file.path(OUT_DIR, paste0(RC_NAME, ".gpkg"))
+ROUTE_COUNTS_LINKS_CSV <- file.path(OUT_DIR, paste0(RC_NAME, "_links.csv"))
 EXAMPLES_GPKG <- file.path(OUT_DIR, paste0(AREA_NAME, "_routability_examples.gpkg"))
 OD_CSV <- file.path(OUT_DIR, paste0(AREA_NAME, "_od_major_roads.csv"))
 PLOT_DIR <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_plots"))
@@ -157,4 +165,17 @@ od_edges <- function(edges) {
 study_line_graph <- function(net) {
   build_line_graph(net$edges, net$restrictions, nodes = net$nodes,
                    speeds = SPEEDS, turn_penalty = TURN_PARAMS)
+}
+
+# O-D pairs for the route counts (OD_MODE). For "all" returns NULL: the
+# pairs are every combination of od_edges() and are made block by block.
+# For "cells" returns list(pairs = data.table(o, d), cells = sf of the cells'
+# minor links with their counts, boundary = data.table(cell, edge_id, node)).
+study_od_pairs <- function(edges) {
+  if (OD_MODE == "all") return(NULL)
+  if (OD_MODE != "cells") stop("OD_MODE must be \"all\" or \"cells\"")
+  mc <- major_road_cells(edges, MAJOR_ROADS)
+  be <- cell_boundary_edges(mc, edges, od_edges(edges))
+  list(pairs = cell_od_pairs(be), cells = cells_sf(mc, be, edges),
+       boundary = be)
 }
