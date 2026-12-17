@@ -5,7 +5,8 @@
 #                  (restrictions, U-turn rules and via-way copies included)
 # for the study polygon and for larger areas (buffers around it), so the
 # growth with network size can be seen.
-# Outputs: outputs/network_size.csv, outputs/network_size.png
+# Outputs: NETWORK_SIZE_CSV, NETWORK_SIZE_PNG (outputs/<AREA_NAME>_network_size.*).
+# Meant for the test polygon: around the whole city the 6 km buffer is large.
 source("processing/config.R")
 suppressMessages(library(ggplot2))
 
@@ -74,7 +75,7 @@ for (b in BUFFERS_M) {
               b, area_km2, vcount(gp), ecount(gp), ecount(gl)))
 }
 res <- rbindlist(res)
-fwrite(res, file.path(OUT_DIR, "network_size.csv"))
+fwrite(res, NETWORK_SIZE_CSV)
 
 cat("\n== Size and structure ==\n")
 print(res[, .(buffer_m, area_km2 = round(area_km2), graph, vertices, edges,
@@ -114,6 +115,6 @@ p2 <- ggplot(deg[, .N, by = .(graph, out_degree)][, share := N / sum(N), by = gr
   labs(x = "out-degree", y = "share of vertices", fill = NULL,
        title = "Out-degree, study polygon") +
   theme_minimal()
-ggsave(file.path(OUT_DIR, "network_size.png"), patchwork::wrap_plots(p1, p2),
+ggsave(NETWORK_SIZE_PNG, patchwork::wrap_plots(p1, p2),
        width = 10, height = 4, dpi = 150, bg = "white")
-cat("saved", file.path(OUT_DIR, "network_size.csv"), "and network_size.png\n")
+cat("saved", NETWORK_SIZE_CSV, "and", NETWORK_SIZE_PNG, "\n")

@@ -1,13 +1,14 @@
-# Rebuild the network with a 1 km buffer around the study polygon and list the
+# Rebuild the network with 1 km more buffer than NETWORK_BUFFER_M and list the
 # edges inside the polygon that are still outside the main strongly connected
 # component (i.e. not cut off by the boundary clip), with the highway ways the
 # driving filter removed next to them.
-# Adds (or replaces) layer cut_off_with_buffer in
-# outputs/routability_examples.gpkg.
+# Adds (or replaces) layer cut_off_with_buffer in EXAMPLES_GPKG
+# (outputs/<AREA_NAME>_routability_examples.gpkg).
 source("processing/config.R")
 
 poly <- study_polygon()
-buf <- st_buffer(st_transform(poly, metric_crs()), 1000) |> st_transform(4326)
+buf <- st_buffer(st_transform(poly, metric_crs()), NETWORK_BUFFER_M + 1000) |>
+  st_transform(4326)
 net1 <- study_network(buf)
 lg <- study_line_graph(net1)
 g <- line_graph_igraph(lg)

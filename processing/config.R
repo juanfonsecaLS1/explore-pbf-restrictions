@@ -12,6 +12,7 @@
 #   config.R                this file
 #   01_build_network.R      network + line graph for the study polygon
 #   02_route_counts.R       route counts for all major-road O-D pairs
+#   03_route_counts_links.R the same per link, both directions summed (maps)
 # checks/      checks the data and produces results
 #   01_routability_checks.R restriction, O-D and connectivity checks
 #   02_buffer_check.R       edges still cut off when built with a buffer
@@ -35,10 +36,28 @@ source("processing/route_counts.R")
 OSMIUM <- c("pixi", "exec", "-s", "osmium-tool", "osmium")
 
 # ---- Study area: the only place-specific settings ----------------------------
-# Change these to run the pipeline somewhere else. Current values: Bogotá test
-# polygon, cut from the Geofabrik extract for Colombia.
-AREA_NAME <- "bogota"                  # used in output file names
-POLYGON <- "data/bogota_poly.geojson"  # study polygon, any CRS
+# Change these to run the pipeline somewhere else. Current values: Bogotá,
+# cut from the Geofabrik extract for Colombia.
+# Study areas: pick one with the STUDY environment variable (default "test"),
+# e.g. in PowerShell  $env:STUDY = "city"; Rscript processing/01_build_network.R
+#   name      used in output file names
+#   polygon   study polygon, any CRS
+#   buffer_m  the network is built for the polygon plus this buffer (metres),
+#             so roads near its edge keep their connections outside it
+STUDY_AREAS <- list(
+  test = list(name = "bogota", polygon = "data/bogota_poly.geojson",
+              buffer_m = 0),
+  # urban Bogotá: OSM relation 7426387 "Bogotá ciudad" (no rural south)
+  city = list(name = "bogota_city", polygon = "data/bogota_urban.geojson",
+              buffer_m = 2000)
+)
+STUDY <- Sys.getenv("STUDY", "test")
+if (!STUDY %in% names(STUDY_AREAS)) {
+  stop("STUDY must be one of: ", paste(names(STUDY_AREAS), collapse = ", "))
+}
+AREA_NAME <- STUDY_AREAS[[STUDY]]$name
+POLYGON <- STUDY_AREAS[[STUDY]]$polygon
+NETWORK_BUFFER_M <- STUDY_AREAS[[STUDY]]$buffer_m
 # OSM extract containing the polygon: a local .pbf file, or else a region
 # that osmextract can match and download (once) from PBF_PROVIDER
 PBF_FILE <- NULL
@@ -62,7 +81,7 @@ TURN_PARAMS <- osrm_turn_params(left_hand = FALSE)
 # Major roads: OSM highway classes whose directed edges are the origins and
 # destinations of the O-D routability checks. Add e.g. "primary_link" to
 # include slip roads.
-MAJOR_ROADS <- c("motorway", "trunk", "primary", "secondary", "tertiary")
+MAJOR_ROADS <- c("motorway", "trunk", "primary", "secondary")
 # Number of random O-D pairs drawn (pairs with o == d are then dropped)
 OD_PAIRS <- 1000
 # Route counts (02_route_counts.R): origins per block (each block routes to
@@ -75,9 +94,12 @@ OUT_DIR <- "outputs"
 NETWORK_RDS <- file.path(OUT_DIR, paste0(AREA_NAME, "_network.rds"))
 ROUTE_COUNTS_CSV <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_counts.csv"))
 ROUTE_COUNTS_GPKG <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_counts.gpkg"))
-EXAMPLES_GPKG <- file.path(OUT_DIR, "routability_examples.gpkg")
-OD_CSV <- file.path(OUT_DIR, "od_major_roads.csv")
-PLOT_DIR <- file.path(OUT_DIR, "route_plots")
+ROUTE_COUNTS_LINKS_CSV <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_counts_links.csv"))
+EXAMPLES_GPKG <- file.path(OUT_DIR, paste0(AREA_NAME, "_routability_examples.gpkg"))
+OD_CSV <- file.path(OUT_DIR, paste0(AREA_NAME, "_od_major_roads.csv"))
+PLOT_DIR <- file.path(OUT_DIR, paste0(AREA_NAME, "_route_plots"))
+NETWORK_SIZE_CSV <- file.path(OUT_DIR, paste0(AREA_NAME, "_network_size.csv"))
+NETWORK_SIZE_PNG <- file.path(OUT_DIR, paste0(AREA_NAME, "_network_size.png"))
 dir.create(OUT_DIR, showWarnings = FALSE)
 
 # Path to the OSM extract (downloaded once into osmextract's folder)
@@ -98,6 +120,14 @@ utm_crs <- function(x) {
 # Projected CRS in metres for the study area
 metric_crs <- function() if (is.null(CRS_M)) utm_crs(study_polygon()) else CRS_M
 
+# Area the network is built for: the study polygon plus NETWORK_BUFFER_M
+network_area <- function() {
+  poly <- study_polygon()
+  if (NETWORK_BUFFER_M <= 0) return(poly)
+  st_buffer(st_transform(poly, metric_crs()), NETWORK_BUFFER_M) |>
+    st_transform(4326)
+}
+
 # Driving network for an area (default: the study polygon), with EDGE_SPEEDS
 # attached when set
 study_network <- function(area = study_polygon()) {
@@ -113,6 +143,15 @@ study_network <- function(area = study_polygon()) {
 
 # edge_id of the directed edges on major roads (MAJOR_ROADS)
 major_edges <- function(edges) edges$edge_id[edges$highway %in% MAJOR_ROADS]
+
+# Origins and destinations of the O-D analyses: major-road edges fully inside
+# the study polygon (edges in the network buffer carry routes but do not start
+# or end them). Uses the `inside` column from 01_build_network.R if present.
+od_edges <- function(edges) {
+  inside <- if ("inside" %in% names(edges)) edges$inside else
+    lengths(st_within(edges, st_union(st_geometry(study_polygon())))) > 0
+  edges$edge_id[edges$highway %in% MAJOR_ROADS & inside]
+}
 
 # Line graph with the study-area settings (speeds, turn penalties)
 study_line_graph <- function(net) {

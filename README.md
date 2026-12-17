@@ -2,7 +2,8 @@
 
 Build a routable, directed road network with OSM turn restrictions from a
 `.pbf` file (no Overpass API limits), and check that it routes correctly. The
-test case is a polygon in Bogotá, cut from the Geofabrik extract for Colombia.
+case study is Bogotá, cut from the Geofabrik extract for Colombia: a small
+test polygon and the urban area of the city (see "Study areas").
 
 The network is turned into a **line graph** (each directed road edge is a
 vertex, each allowed turn is an edge), in the same way as OSRM:
@@ -27,15 +28,19 @@ processing/   functions and the network build
   config.R                settings: osmium command, paths, input .pbf
   01_build_network.R      -> outputs/<AREA_NAME>_network.rds
   02_route_counts.R       -> outputs/<AREA_NAME>_route_counts.csv / .gpkg
+  03_route_counts_links.R -> the same per link, both directions summed
+                             (layer route_counts_links, *_links.csv)
 checks/       checks and results
-  01_routability_checks.R -> outputs/routability_examples.gpkg,
-                             outputs/od_major_roads.csv
+  01_routability_checks.R -> outputs/<AREA_NAME>_routability_examples.gpkg,
+                             outputs/<AREA_NAME>_od_major_roads.csv
   02_buffer_check.R       -> layer cut_off_with_buffer
-  03_plot_routes.R        -> outputs/route_plots/*.png
-  04_network_size.R       primal vs line graph size -> outputs/network_size.*
+  03_plot_routes.R        -> outputs/<AREA_NAME>_route_plots/*.png
+  04_network_size.R       primal vs line graph size
+                          -> outputs/<AREA_NAME>_network_size.*
   turn_restriction_schematics.qmd  how OTP, OSRM, GraphHopper and this
                           project apply restrictions, on toy networks
-data/         study polygon (bogota_poly.geojson)
+data/         study polygons: bogota_poly.geojson (test),
+              bogota_urban.geojson (urban Bogotá)
 outputs/      generated files
 ```
 
@@ -58,6 +63,7 @@ From the repository root:
 ```bash
 Rscript processing/01_build_network.R
 Rscript processing/02_route_counts.R
+Rscript processing/03_route_counts_links.R
 Rscript checks/01_routability_checks.R
 Rscript checks/02_buffer_check.R
 Rscript checks/03_plot_routes.R
@@ -65,15 +71,45 @@ Rscript checks/04_network_size.R
 quarto render checks/turn_restriction_schematics.qmd
 ```
 
-The first run downloads the Colombia extract with `osmextract`.
+The first run downloads the Colombia extract with `osmextract`. This runs
+the test polygon; see "Study areas" for the city.
+
+## Study areas
+
+`STUDY_AREAS` in `processing/config.R` defines the areas; the environment
+variable `STUDY` picks one (default `test`):
+
+| `STUDY` | polygon | network buffer | outputs |
+|---|---|---|---|
+| `test` | `data/bogota_poly.geojson`, 18.7 km² | none | `outputs/bogota_*` |
+| `city` | `data/bogota_urban.geojson`, 393.6 km² | 2 km | `outputs/bogota_city_*` |
+
+The urban boundary is OSM relation 7426387, "Bogotá ciudad": the urban part
+of the Distrito Capital, without the rural south (Sumapaz). It was exported
+from the Colombia extract (© OpenStreetMap contributors, ODbL).
+
+The network is built for the polygon plus the buffer, so roads near its edge
+keep their connections; edges fully inside the polygon get `inside = TRUE`.
+Origins and destinations of the O-D analyses are major-road edges inside the
+polygon (`od_edges()`); routes may use the buffer. In PowerShell:
+
+```powershell
+$env:STUDY = "city"
+Rscript processing/01_build_network.R
+Rscript processing/02_route_counts.R
+Rscript processing/03_route_counts_links.R
+```
+
+`checks/04_network_size.R` is meant for the test polygon: around the city its
+6 km buffer is very large.
 
 ## Another study area
 
 The functions in `processing/` have no place built in. Everything specific to
 Bogotá is in the "Study area" block of `processing/config.R`:
 
-- `AREA_NAME`: used in output file names;
-- `POLYGON`: the study polygon (any CRS);
+- `STUDY_AREAS`: name (used in output file names), polygon (any CRS) and
+  network buffer of each study area;
 - `PBF_FILE` (a local `.osm.pbf`) or `PBF_REGION` / `PBF_PROVIDER` (an
   extract that `osmextract` downloads);
 - `CRS_M`: projected CRS in metres for buffers and maps (`NULL` = the UTM zone
@@ -87,23 +123,25 @@ Bogotá is in the "Study area" block of `processing/config.R`:
 
 `MAJOR_ROADS` in `processing/config.R` lists the OSM `highway` classes whose
 directed edges are origins and destinations in the O-D check of
-`checks/01_routability_checks.R` (now: motorway, trunk, primary, secondary,
-tertiary; links not included). `major_edges(edges)` returns their `edge_id`s.
-`OD_PAIRS` random pairs are drawn (1000). Outputs:
+`checks/01_routability_checks.R` and of the route counts (now: motorway,
+trunk, primary, secondary; no tertiary roads, no links). `major_edges(edges)`
+returns their `edge_id`s; `od_edges(edges)` keeps those fully inside the
+study polygon, the origins and destinations. `OD_PAIRS` random pairs are
+drawn (1000). Outputs:
 
-- `outputs/od_major_roads.csv`: one row per pair: origin and destination
+- `outputs/<AREA_NAME>_od_major_roads.csv`: one row per pair: origin and destination
   edge and road class, `reachable`, travel time (`cost_s`), time on a naive
   graph with no restrictions or turn penalties (`naive_s`), `extra_s`, route
   `n_edges` and `length_km`, and whether each end is in the largest strongly
   connected component and fully inside the polygon;
-- layer `od_major_edges` in `routability_examples.gpkg`: every major edge with
+- layer `od_major_edges` in `<AREA_NAME>_routability_examples.gpkg`: every major edge with
   how often it was an origin / destination and how many of its pairs failed;
 - layer `od_routes`: the route of every reachable pair.
 
 ## Route counts
 
-`processing/02_route_counts.R` routes every ordered pair of major-road edges
-(about 4 million pairs in the Bogotá test area) and counts, for each road
+`processing/02_route_counts.R` routes every ordered pair of O-D edges
+(major-road edges inside the study polygon) and counts, for each road
 edge, how many of the fastest routes enter it: a betweenness restricted to
 major-road O-D pairs. A route enters every edge after its origin, so the
 origin edge is not counted and the destination is; via-way copies add to their
@@ -116,12 +154,31 @@ the same counts as igraph routes. `dodgr::dodgr_flows_aggregate()` did not
 (it routed some pairs on longer paths) and is not used.
 
 Outputs, one row per directed road edge: `edge_id`, `way_id`, `highway`,
-`name`, `oneway`, `length_m`, `n_routes`, `share` (of routed pairs) and
-`major`, in `outputs/<AREA_NAME>_route_counts.csv` and as layer
+`name`, `oneway`, `length_m`, `inside` (fully inside the study polygon),
+`n_routes`, `share` (of routed pairs), `major` (on a major road) and
+`od_edge` (an origin / destination), in
+`outputs/<AREA_NAME>_route_counts.csv` and as layer
 `route_counts` of `outputs/<AREA_NAME>_route_counts.gpkg`. Settings:
-`ROUTE_BLOCK_ORIGINS` (origins per block, to limit memory) and `THREADS`.
+`ROUTE_BLOCK_ORIGINS` (origins per block, to limit memory) and `THREADS`;
+`route_counts()` sends up to 5 million pairs per `get_aon()` call (`block`),
+which was about 3 times faster than 500,000 on the city graph.
 The functions (`route_count_graph()`, `route_counts()`,
 `route_count_reachable()`) take any O-D pairs and demands.
+
+For maps, `processing/03_route_counts_links.R` adds a simplified version
+without changing the per-edge one. A two-way road has two directed edges with
+the same line in opposite directions (`<link>_f`, `<link>_b`), which overlap
+on a map; `route_counts_links()` makes them one feature per link with:
+
+- `n_routes`: routes in both directions (the sum of the two edges);
+- `n_fwd`, `n_bwd`: routes along / against the OSM way's direction;
+- `share`: the sum of the two edges' shares;
+- `n_directions`: 2 for two-way links, 1 for one-way;
+- the geometry in the OSM way's direction.
+
+Outputs: layer `route_counts_links` of `outputs/<AREA_NAME>_route_counts.gpkg`
+(next to `route_counts`) and `outputs/<AREA_NAME>_route_counts_links.csv`.
+Separate carriageways are separate OSM ways and stay separate features.
 
 ## Edge speeds
 

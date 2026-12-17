@@ -1,8 +1,9 @@
-# Static maps of the example routes (layer "routes" of
-# outputs/routability_examples.gpkg): route, origin and destination, the banned
-# direct movement and the restriction's via member, over an OSM basemap
-# (tiles downloaded by tmap / maptiles). One PNG per route in
-# outputs/route_plots/. These are sense-check plots, not publication figures.
+# Static maps of the example routes (layer "routes" of EXAMPLES_GPKG,
+# outputs/<AREA_NAME>_routability_examples.gpkg): route, origin and
+# destination, the banned direct movement and the restriction's via member,
+# over an OSM basemap (tiles downloaded by tmap / maptiles). One PNG per route
+# in PLOT_DIR (outputs/<AREA_NAME>_route_plots/). These are sense-check plots,
+# not publication figures.
 source("processing/config.R")
 suppressMessages(library(tmap))
 dir.create(PLOT_DIR, showWarnings = FALSE)

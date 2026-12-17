@@ -1,13 +1,14 @@
 # Routability checks on the line graph built by processing/01_build_network.R:
 #   1. connectivity (largest strongly connected component)
 #   2. a route through every turn restriction must avoid the banned movement
-#   3. random O-D pairs between major roads (MAJOR_ROADS in config.R):
-#      reachability, validity, comparison with a naive graph
+#   3. random O-D pairs between major roads (MAJOR_ROADS in config.R) inside
+#      the study polygon: reachability, validity, comparison with a naive graph
 #   4. edges outside the main component (sinks, sources, isolated)
 # Writes layers routes, od_major_edges, od_routes, isolated_edges and
-# sink_source_edges to outputs/routability_examples.gpkg (each layer is
-# replaced; other layers are kept), and one row per O-D pair to
-# outputs/od_major_roads.csv.
+# sink_source_edges to EXAMPLES_GPKG
+# (outputs/<AREA_NAME>_routability_examples.gpkg; each layer is replaced,
+# other layers are kept), and one row per O-D pair to OD_CSV
+# (outputs/<AREA_NAME>_od_major_roads.csv).
 source("processing/config.R")
 
 x <- readRDS(NETWORK_RDS); net <- x$net; lg <- x$lg
@@ -23,7 +24,8 @@ orig_in <- tapply(inbig, sub("#.*", "", V(g)$name), any)
 cat("vertices in largest strongly connected component:", sum(inbig), "of",
     vcount(g), sprintf("(%.1f%%)", 100 * mean(inbig)), "\n")
 out_edges <- names(orig_in)[!orig_in]
-edge_inside <- as.vector(st_within(net$edges, st_geometry(poly), sparse = FALSE))
+edge_inside <- if ("inside" %in% names(net$edges)) net$edges$inside else
+  lengths(st_within(net$edges, st_union(st_geometry(poly)))) > 0
 names(edge_inside) <- e$edge_id
 cat("road edges outside it:", length(out_edges),
     " of which fully inside the polygon:", sum(edge_inside[out_edges]), "\n")
@@ -85,13 +87,14 @@ print(res[reachable == FALSE, .(relation_id, restriction, e1, e2,
                                 e1_in_scc = as.vector(orig_in[e1]),
                                 e2_in_scc = as.vector(orig_in[e2]))])
 
-cat("\n== 3. Random O-D pairs between major roads ==\n")
+cat("\n== 3. Random O-D pairs between major roads inside the study polygon ==\n")
 set.seed(1)
-# origins and destinations: directed edges on major roads (line-graph vertices
-# with the same id; via-way copies are reached through the original)
-od_v <- major_edges(net$edges)
+# origins and destinations: directed edges on major roads fully inside the
+# study polygon, od_edges() (line-graph vertices with the same id; via-way
+# copies are reached through the original)
+od_v <- od_edges(net$edges)
 cat("major roads (", paste(MAJOR_ROADS, collapse = ", "), "): ", length(od_v),
-    " of ", nrow(e), " directed edges\n", sep = "")
+    " inside the polygon, of ", nrow(e), " directed edges\n", sep = "")
 if (length(od_v) < 2) stop("fewer than 2 edges on MAJOR_ROADS: check config.R")
 od <- data.table(o = sample(od_v, OD_PAIRS, TRUE),
                  d = sample(od_v, OD_PAIRS, TRUE))[o != d]
