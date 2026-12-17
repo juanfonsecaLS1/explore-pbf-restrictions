@@ -11,9 +11,10 @@ x <- readRDS(NETWORK_RDS); net <- x$net; lg <- x$lg
 g <- line_graph_igraph(lg)
 routes <- st_read(EXAMPLES_GPKG, "routes", quiet = TRUE)
 rx <- car_restrictions(net$restrictions)
-edges <- st_transform(net$edges, 3116)            # MAGNA-SIRGAS Bogotá, metres
+crs_m <- metric_crs()                             # projected, metres
+edges <- st_transform(net$edges, crs_m)
 e <- as.data.table(st_drop_geometry(edges))
-tt <- edge_travel_time(net$edges); names(tt) <- e$edge_id
+tt <- edge_travel_time(net$edges, SPEEDS); names(tt) <- e$edge_id
 geom_of <- function(ids) st_geometry(edges)[match(ids, edges$edge_id)]
 
 # Point at fraction f along a line, moved `off` metres to the right of the
@@ -49,23 +50,23 @@ for (id in unique(routes$relation_id)) {
   if (rel$via_type == "node") {
     via_xy <- end_xy(geom_of(o))
     banned_xy <- rbind(st_coordinates(st_sfc(o_pt)), via_xy, st_coordinates(st_sfc(d_pt)))
-    via <- st_sf(label = "via node", geometry = st_sfc(st_point(via_xy), crs = 3116))
+    via <- st_sf(label = "via node", geometry = st_sfc(st_point(via_xy), crs = crs_m))
   } else {
     vg <- geom_of(banned[2:(length(banned) - 1)])
     via_xy <- do.call(rbind, lapply(vg, function(l) st_coordinates(l)[, 1:2]))
     banned_xy <- rbind(st_coordinates(st_sfc(o_pt)), via_xy, st_coordinates(st_sfc(d_pt)))
     via <- st_sf(label = "via way", geometry = vg)
   }
-  banned_ln <- st_sf(geometry = st_sfc(st_linestring(banned_xy), crs = 3116))
+  banned_ln <- st_sf(geometry = st_sfc(st_linestring(banned_xy), crs = crs_m))
   od <- st_sf(label = c("O", "D"), role = c("origin", "destination"),
-              geometry = st_sfc(o_pt, d_pt, crs = 3116))
+              geometry = st_sfc(o_pt, d_pt, crs = crs_m))
 
   # numbered steps along the route to show the direction of travel
   cum <- cumsum(e$length_m[match(path, e$edge_id)]); cum <- cum / cum[length(cum)]
   at <- c(0.2, 0.4, 0.6, 0.8)
   steps <- do.call(c, lapply(at, function(a) {
     k <- which(cum >= a)[1]; prev <- if (k == 1) 0 else cum[k - 1]
-    st_sfc(pt_right(geom_of(path[k]), (a - prev) / (cum[k] - prev), off = 0), crs = 3116)
+    st_sfc(pt_right(geom_of(path[k]), (a - prev) / (cum[k] - prev), off = 0), crs = crs_m)
   }))
   steps <- st_sf(label = as.character(seq_along(at)), geometry = steps)
 

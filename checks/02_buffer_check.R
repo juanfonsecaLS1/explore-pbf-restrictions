@@ -7,9 +7,9 @@
 source("processing/config.R")
 
 poly <- study_polygon()
-buf <- st_buffer(st_transform(poly, 3116), 1000) |> st_transform(4326)
-net1 <- osm_driving_network(colombia_pbf(), buf, osmium = OSMIUM)
-lg <- build_line_graph(net1$edges, net1$restrictions, nodes = net1$nodes)
+buf <- st_buffer(st_transform(poly, metric_crs()), 1000) |> st_transform(4326)
+net1 <- osm_driving_network(source_pbf(), buf, osmium = OSMIUM)
+lg <- study_line_graph(net1)
 g <- line_graph_igraph(lg)
 cc <- components(g, "strong")
 inbig <- cc$membership == which.max(cc$csize)

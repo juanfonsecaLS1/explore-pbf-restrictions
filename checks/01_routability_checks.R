@@ -11,7 +11,7 @@ x <- readRDS(NETWORK_RDS); net <- x$net; lg <- x$lg
 poly <- study_polygon()
 g <- line_graph_igraph(lg)
 e <- as.data.table(st_drop_geometry(net$edges))
-tt <- edge_travel_time(net$edges); names(tt) <- e$edge_id
+tt <- edge_travel_time(net$edges, SPEEDS); names(tt) <- e$edge_id
 
 cat("== 1. Connectivity ==\n")
 cc <- components(g, mode = "strong")

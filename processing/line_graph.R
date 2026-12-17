@@ -14,7 +14,8 @@
 
 source("processing/osm_network.R")
 
-# km/h, used where maxspeed is missing (urban Colombia: 50 km/h general limit)
+# km/h, used where maxspeed is missing: generic urban values (50 km/h general
+# limit). Speed limits differ by country; pass your own table as `speeds`.
 default_speeds <- c(
   motorway = 80, motorway_link = 50, trunk = 60, trunk_link = 40,
   primary = 50, primary_link = 40, secondary = 50, secondary_link = 40,
@@ -146,6 +147,8 @@ car_restrictions <- function(restrictions) {
 
 #' @param edges        directed edges (from osm_driving_network()$edges)
 #' @param restrictions output of oe_restriction_members()
+#' @param speeds       km/h by highway class where maxspeed is missing, for
+#'                     the default travel-time weight (see edge_travel_time())
 #' @param weights      named list of numeric vectors (one value per edge) to
 #'                     turn into line-graph weights; defaults to travel time
 #' @param nodes        tagged network nodes (osm_driving_network()$nodes):
@@ -163,7 +166,8 @@ car_restrictions <- function(restrictions) {
 #'             weights in `penalise`
 #'   report:   restriction-matching summary
 build_line_graph <- function(edges, restrictions,
-                             weights = list(tt = edge_travel_time(edges)),
+                             speeds = default_speeds,
+                             weights = list(tt = edge_travel_time(edges, speeds)),
                              nodes = NULL,
                              uturns = uturn_rules(),
                              turn_penalty = osrm_turn_params(),

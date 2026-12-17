@@ -13,6 +13,7 @@
 #   01_routability_checks.R restriction, O-D and connectivity checks
 #   02_buffer_check.R       edges still cut off when built with a buffer
 #   03_plot_routes.R        static maps of the example routes
+#   04_network_size.R       primal vs line graph size
 #   turn_restriction_schematics.qmd  toy-network schematics (Quarto page;
 #                           schematic_helpers.R has its plotting functions)
 
@@ -29,18 +30,52 @@ source("processing/line_graph.R")
 # If osmium is on the PATH, use OSMIUM <- "osmium"
 OSMIUM <- c("pixi", "exec", "-s", "osmium-tool", "osmium")
 
-# Study area (Bogotá test polygon) and outputs
-POLYGON <- "data/bogota_poly.geojson"
+# ---- Study area: the only place-specific settings ----------------------------
+# Change these to run the pipeline somewhere else. Current values: Bogotá test
+# polygon, cut from the Geofabrik extract for Colombia.
+AREA_NAME <- "bogota"                  # used in output file names
+POLYGON <- "data/bogota_poly.geojson"  # study polygon, any CRS
+# OSM extract containing the polygon: a local .pbf file, or else a region
+# that osmextract can match and download (once) from PBF_PROVIDER
+PBF_FILE <- NULL
+PBF_REGION <- "Colombia"
+PBF_PROVIDER <- "geofabrik"
+# Projected CRS in metres for buffers and maps (3116 = MAGNA-SIRGAS / Colombia
+# Bogotá zone). NULL = the UTM zone of the study polygon.
+CRS_M <- 3116
+# km/h where maxspeed is missing (Colombia: 50 km/h general urban limit, the
+# default table fits it). Pass your own named vector to change it.
+SPEEDS <- default_speeds
+# Turn penalties; left_hand = TRUE for left-hand traffic
+TURN_PARAMS <- osrm_turn_params(left_hand = FALSE)
+
+# ---- Outputs -----------------------------------------------------------------
 OUT_DIR <- "outputs"
-NETWORK_RDS <- file.path(OUT_DIR, "bogota_network.rds")
+NETWORK_RDS <- file.path(OUT_DIR, paste0(AREA_NAME, "_network.rds"))
 EXAMPLES_GPKG <- file.path(OUT_DIR, "routability_examples.gpkg")
 PLOT_DIR <- file.path(OUT_DIR, "route_plots")
 dir.create(OUT_DIR, showWarnings = FALSE)
 
-# Geofabrik extract for Colombia (downloaded once into osmextract's folder)
-colombia_pbf <- function() {
-  osmextract::oe_get("Colombia", provider = "geofabrik", download_only = TRUE,
+# Path to the OSM extract (downloaded once into osmextract's folder)
+source_pbf <- function() {
+  if (!is.null(PBF_FILE)) return(PBF_FILE)
+  osmextract::oe_get(PBF_REGION, provider = PBF_PROVIDER, download_only = TRUE,
                      skip_vectortranslate = TRUE, quiet = TRUE)
 }
 
 study_polygon <- function() st_read(POLYGON, quiet = TRUE)
+
+# EPSG code of the UTM zone at the centre of an sf/sfc object
+utm_crs <- function(x) {
+  xy <- st_coordinates(st_centroid(st_union(st_transform(st_geometry(x), 4326))))
+  (if (xy[2] >= 0) 32600 else 32700) + floor((xy[1] + 180) / 6) + 1
+}
+
+# Projected CRS in metres for the study area
+metric_crs <- function() if (is.null(CRS_M)) utm_crs(study_polygon()) else CRS_M
+
+# Line graph with the study-area settings (speeds, turn penalties)
+study_line_graph <- function(net) {
+  build_line_graph(net$edges, net$restrictions, nodes = net$nodes,
+                   speeds = SPEEDS, turn_penalty = TURN_PARAMS)
+}

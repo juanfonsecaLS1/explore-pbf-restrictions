@@ -24,7 +24,7 @@ processing/   functions and the network build
   osm_network.R           directed driving network from a .pbf
   line_graph.R            line graph, restrictions, U-turns, turn penalties
   config.R                settings: osmium command, paths, input .pbf
-  01_build_network.R      -> outputs/bogota_network.rds
+  01_build_network.R      -> outputs/<AREA_NAME>_network.rds
 checks/       checks and results
   01_routability_checks.R -> outputs/routability_examples.gpkg
   02_buffer_check.R       -> layer cut_off_with_buffer
@@ -61,6 +61,21 @@ quarto render checks/turn_restriction_schematics.qmd
 ```
 
 The first run downloads the Colombia extract with `osmextract`.
+
+## Another study area
+
+The functions in `processing/` have no place built in. Everything specific to
+Bogotá is in the "Study area" block of `processing/config.R`:
+
+- `AREA_NAME`: used in output file names;
+- `POLYGON`: the study polygon (any CRS);
+- `PBF_FILE` (a local `.osm.pbf`) or `PBF_REGION` / `PBF_PROVIDER` (an
+  extract that `osmextract` downloads);
+- `CRS_M`: projected CRS in metres for buffers and maps (`NULL` = the UTM zone
+  of the polygon);
+- `SPEEDS`: km/h per highway class where `maxspeed` is missing;
+- `TURN_PARAMS`: OSRM turn penalties (`left_hand = TRUE` for left-hand
+  traffic).
 
 ## License
 
