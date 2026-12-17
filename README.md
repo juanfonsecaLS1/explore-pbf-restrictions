@@ -78,6 +78,13 @@ Bogotá is in the "Study area" block of `processing/config.R`:
 - `TURN_PARAMS`: OSRM turn penalties (`left_hand = TRUE` for left-hand
   traffic).
 
+## Major roads
+
+`MAJOR_ROADS` in `processing/config.R` lists the OSM `highway` classes whose
+directed edges are origins and destinations in the O-D check of
+`checks/01_routability_checks.R` (now: motorway, trunk, primary, secondary,
+tertiary; links not included). `major_edges(edges)` returns their `edge_id`s.
+
 ## Edge speeds
 
 Each directed edge takes its speed from the first of these that is set:

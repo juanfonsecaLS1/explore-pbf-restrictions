@@ -54,6 +54,12 @@ EDGE_SPEEDS <- NULL
 # Turn penalties; left_hand = TRUE for left-hand traffic
 TURN_PARAMS <- osrm_turn_params(left_hand = FALSE)
 
+# ---- Analysis ----------------------------------------------------------------
+# Major roads: OSM highway classes whose directed edges are the origins and
+# destinations of the O-D routability checks. Add e.g. "primary_link" to
+# include slip roads.
+MAJOR_ROADS <- c("motorway", "trunk", "primary", "secondary", "tertiary")
+
 # ---- Outputs -----------------------------------------------------------------
 OUT_DIR <- "outputs"
 NETWORK_RDS <- file.path(OUT_DIR, paste0(AREA_NAME, "_network.rds"))
@@ -91,6 +97,9 @@ study_network <- function(area = study_polygon()) {
   }
   net
 }
+
+# edge_id of the directed edges on major roads (MAJOR_ROADS)
+major_edges <- function(edges) edges$edge_id[edges$highway %in% MAJOR_ROADS]
 
 # Line graph with the study-area settings (speeds, turn penalties)
 study_line_graph <- function(net) {

@@ -1,7 +1,8 @@
 # Routability checks on the line graph built by processing/01_build_network.R:
 #   1. connectivity (largest strongly connected component)
 #   2. a route through every turn restriction must avoid the banned movement
-#   3. random O-D pairs: reachability, validity, comparison with a naive graph
+#   3. random O-D pairs between major roads (MAJOR_ROADS in config.R):
+#      reachability, validity, comparison with a naive graph
 #   4. edges outside the main component (sinks, sources, isolated)
 # Writes layers routes, isolated_edges and sink_source_edges to
 # outputs/routability_examples.gpkg (the file is recreated).
@@ -82,10 +83,15 @@ print(res[reachable == FALSE, .(relation_id, restriction, e1, e2,
                                 e1_in_scc = as.vector(orig_in[e1]),
                                 e2_in_scc = as.vector(orig_in[e2]))])
 
-cat("\n== 3. Random O-D pairs ==\n")
+cat("\n== 3. Random O-D pairs between major roads ==\n")
 set.seed(1)
-orig_v <- lg$vertices[!grepl("#", vertex_id), vertex_id]
-od <- data.table(o = sample(orig_v, 1000, TRUE), d = sample(orig_v, 1000, TRUE))[o != d]
+# origins and destinations: directed edges on major roads (line-graph vertices
+# with the same id; via-way copies are reached through the original)
+od_v <- major_edges(net$edges)
+cat("major roads (", paste(MAJOR_ROADS, collapse = ", "), "): ", length(od_v),
+    " of ", nrow(e), " directed edges\n", sep = "")
+if (length(od_v) < 2) stop("fewer than 2 edges on MAJOR_ROADS: check config.R")
+od <- data.table(o = sample(od_v, 1000, TRUE), d = sample(od_v, 1000, TRUE))[o != d]
 D <- distances(g, v = unique(od$o), mode = "out")
 # reaching any copy of the destination edge counts
 dest_cols <- split(seq_len(ncol(D)), sub("#.*", "", colnames(D)))
@@ -110,7 +116,7 @@ cat("never shorter than naive:", all(od$cost[ok] >= od$cost_naive[ok] - 1e-6), "
 tk <- paste(lg$turns$from, lg$turns$to)
 banned_pairs <- paste(tests[type == "node", e1], tests[type == "node", e2])
 bad <- 0
-for (i in which(ok)[1:200]) {
+for (i in head(which(ok), 200)) {
   r <- route_edges(g, od$o[i], od$d[i]); v <- attr(r, "vertices")
   if (length(v) > 1 && !all(paste(head(v, -1), v[-1]) %in% tk)) bad <- bad + 1
   if (length(r) > 1 && any(paste(head(r, -1), r[-1]) %in% banned_pairs)) bad <- bad + 1
